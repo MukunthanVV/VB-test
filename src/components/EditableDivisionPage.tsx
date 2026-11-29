@@ -424,17 +424,17 @@ const EditableDivisionPage: React.FC<EditableDivisionPageProps> = ({ pageId, fal
                   />
 
                   {/* Content Column */}
-                  <div className="w-full md:w-[40%] flex flex-col justify-between p-8 md:p-12 lg:p-16 relative">
+                  <div className="w-full md:w-[40%] flex flex-col justify-between p-6 sm:p-8 md:p-12 lg:p-16 relative">
                     <div>
-                      <h3 className="text-3xl md:text-4xl font-bold mb-6 text-[#1A1A1A] dark:text-white uppercase">{service.title}</h3>
-                      <p className="text-xl text-[#1A1A1A]/80 dark:text-white/80 leading-relaxed whitespace-pre-line">
+                      <h3 className="text-2xl sm:text-3xl md:text-4xl font-bold mb-4 sm:mb-6 text-[#1A1A1A] dark:text-white uppercase">{service.title}</h3>
+                      <p className="text-base sm:text-lg md:text-xl text-[#1A1A1A]/80 dark:text-white/80 leading-relaxed whitespace-pre-line">
                         {service.description}
                       </p>
                     </div>
 
-                    {/* Status & Parallel Enquire Now CTA Row (strictly single line, no overlapping) */}
+                    {/* Status & Parallel Enquire Now CTA Row (strictly single line, no overlapping on any screen) */}
                     {effectiveStatus && (
-                      <div className="mt-8 pt-2 flex items-center justify-between gap-3 sm:gap-4 w-full flex-nowrap">
+                      <div className="mt-6 sm:mt-8 pt-2 flex items-center justify-between gap-2 sm:gap-4 w-full flex-nowrap min-w-0">
                         <div className="flex-shrink-0">
                           <CarStatusStamp status={effectiveStatus} />
                         </div>
@@ -443,10 +443,10 @@ const EditableDivisionPage: React.FC<EditableDivisionPageProps> = ({ pageId, fal
                             href={whatsappUrl}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1.5 sm:gap-2 px-3.5 py-2 sm:px-5 sm:py-2.5 rounded-full bg-[#1A1A1A] text-white hover:bg-black/80 dark:bg-white dark:text-[#1A1A1A] dark:hover:bg-neutral-200 transition-all duration-300 font-label-caps text-[10px] sm:text-xs tracking-wider sm:tracking-widest uppercase shadow-sm group/enquire hover:scale-105 flex-shrink-0 cursor-pointer whitespace-nowrap"
+                            className="inline-flex items-center gap-1 sm:gap-1.5 md:gap-2 px-3 py-1.5 sm:px-4 sm:py-2 md:px-5 md:py-2.5 rounded-full bg-[#1A1A1A] text-white hover:bg-black/80 dark:bg-white dark:text-[#1A1A1A] dark:hover:bg-neutral-200 transition-all duration-300 font-label-caps text-[9px] sm:text-[11px] md:text-xs tracking-wider sm:tracking-widest uppercase shadow-sm group/enquire hover:scale-105 flex-shrink-0 cursor-pointer whitespace-nowrap"
                           >
                             <span>{ctaLabel}</span>
-                            <span className="material-symbols-outlined text-[13px] sm:text-[15px] transition-transform duration-200 group-hover/enquire:translate-x-0.5 group-hover/enquire:-translate-y-0.5">
+                            <span className="material-symbols-outlined text-[11px] sm:text-[13px] md:text-[15px] transition-transform duration-200 group-hover/enquire:translate-x-0.5 group-hover/enquire:-translate-y-0.5">
                               north_east
                             </span>
                           </a>
