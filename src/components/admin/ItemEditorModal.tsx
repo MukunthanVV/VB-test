@@ -329,7 +329,8 @@ const ItemEditorModal: React.FC<ItemEditorModalProps> = ({
     try {
       setError(null);
       if (!navigator.clipboard || !navigator.clipboard.read) {
-        setError('Use Ctrl+V / Cmd+V or long-press Paste inside the URL option if clipboard button is unsupported on this browser.');
+        setUrlInputField(fieldName);
+        setUrlInputValue('');
         return;
       }
       const clipboardItems = await navigator.clipboard.read();
@@ -353,10 +354,31 @@ const ItemEditorModal: React.FC<ItemEditorModalProps> = ({
         }
       }
       if (!foundImage) {
-        setError('No image or image link found in clipboard.');
+        setUrlInputField(fieldName);
+        setUrlInputValue('');
       }
     } catch {
-      setError('Clipboard access was denied. You can press Ctrl+V / Cmd+V directly or choose from Gallery / All Files.');
+      setUrlInputField(fieldName);
+      setUrlInputValue('');
+    }
+  };
+
+  const handleFieldPaste = (e: React.ClipboardEvent<HTMLInputElement>, fieldName: string, isGallery: boolean) => {
+    const items = e.clipboardData?.items;
+    if (items) {
+      const pastedFiles: File[] = [];
+      for (let i = 0; i < items.length; i++) {
+        if (items[i].type.startsWith('image/')) {
+          const file = items[i].getAsFile();
+          if (file) pastedFiles.push(file);
+        }
+      }
+      if (pastedFiles.length > 0) {
+        e.preventDefault();
+        handleFilesBatch(pastedFiles, fieldName, isGallery);
+        setUrlInputField(null);
+        setUrlInputValue('');
+      }
     }
   };
 
@@ -435,7 +457,7 @@ const ItemEditorModal: React.FC<ItemEditorModalProps> = ({
           </div>
         ))}
 
-        {/* Universal Multi-Source Upload Dropzone */}
+        {/* Clean Upload & Paste Controls (unrestricted system/mobile picker + drag-drop + clipboard/URL paste) */}
         <div
           onDragOver={(e) => {
             e.preventDefault();
@@ -448,34 +470,15 @@ const ItemEditorModal: React.FC<ItemEditorModalProps> = ({
             setDragActiveField(null);
           }}
           onDrop={(e) => handleDrop(e, fieldName, isGallery)}
-          className={`rounded-xl border-2 border-dashed p-3.5 sm:p-4 transition-colors ${
+          className={`rounded-xl border border-dashed p-3 transition-colors ${
             isDragging
               ? 'border-primary bg-primary/10'
-              : 'border-outline/30 bg-surface-variant/30 hover:border-outline/50'
+              : 'border-outline/30 bg-surface-variant/20'
           }`}
         >
-          <p className="text-xs text-on-surface-variant/80 mb-3 text-center">
-            Choose from Photo Library (Recents &amp; Liked), browse any device/cloud folder, take a photo, drag &amp; drop, or paste.
-          </p>
-
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-            {/* 1. Native Photo Library / Gallery (Recents, Favorites/Liked, Albums) */}
-            <label className="flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-lg bg-primary text-on-primary text-xs font-semibold hover:opacity-90 transition-opacity cursor-pointer text-center shadow-sm">
-              <span className="material-symbols-outlined text-[16px]">photo_library</span>
-              <span>Photos / Liked</span>
-              <input
-                type="file"
-                accept="image/*"
-                multiple={isGallery}
-                onChange={(e) => handleImageSelection(e, fieldName, isGallery)}
-                className="sr-only"
-              />
-            </label>
-
-            {/* 2. Unrestricted System File Picker (All Folders, Drive, iCloud, WhatsApp, Downloads, SD Card) */}
-            <label className="flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-lg bg-surface-variant border border-outline/30 text-on-surface text-xs font-semibold hover:bg-surface-variant/80 transition-colors cursor-pointer text-center">
-              <span className="material-symbols-outlined text-[16px]">folder_open</span>
-              <span>All Files / Drive</span>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <label className="flex-1 min-w-[130px] px-4 py-2.5 rounded-full bg-primary text-on-primary text-xs sm:text-sm font-semibold hover:opacity-90 transition-opacity cursor-pointer text-center shadow-sm">
+              <span>{isGallery ? 'Upload Images' : 'Upload Image'}</span>
               <input
                 type="file"
                 multiple={isGallery}
@@ -484,60 +487,30 @@ const ItemEditorModal: React.FC<ItemEditorModalProps> = ({
               />
             </label>
 
-            {/* 3. Direct Mobile Camera */}
-            <label className="flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-lg bg-surface-variant border border-outline/30 text-on-surface text-xs font-semibold hover:bg-surface-variant/80 transition-colors cursor-pointer text-center">
-              <span className="material-symbols-outlined text-[16px]">photo_camera</span>
-              <span>Camera</span>
-              <input
-                type="file"
-                accept="image/*"
-                capture="environment"
-                onChange={(e) => handleImageSelection(e, fieldName, isGallery)}
-                className="sr-only"
-              />
-            </label>
-
-            {/* 4. Clipboard Paste */}
             <button
               type="button"
               onClick={() => handlePasteFromClipboard(fieldName, isGallery)}
-              className="flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-lg bg-surface-variant border border-outline/30 text-on-surface text-xs font-semibold hover:bg-surface-variant/80 transition-colors cursor-pointer"
+              className="flex-1 min-w-[130px] px-4 py-2.5 rounded-full bg-surface-variant border border-outline/30 text-on-surface text-xs sm:text-sm font-semibold hover:bg-surface-variant/80 transition-colors cursor-pointer text-center"
             >
-              <span className="material-symbols-outlined text-[16px]">content_paste</span>
-              <span>Paste Image</span>
-            </button>
-
-            {/* 5. Direct Image URL */}
-            <button
-              type="button"
-              onClick={() => {
-                setUrlInputField(isUrlOpen ? null : fieldName);
-                setUrlInputValue('');
-              }}
-              className={`col-span-2 sm:col-span-2 flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
-                isUrlOpen
-                  ? 'bg-primary/15 border-primary text-primary'
-                  : 'bg-surface-variant border-outline/30 text-on-surface hover:bg-surface-variant/80'
-              }`}
-            >
-              <span className="material-symbols-outlined text-[16px]">link</span>
-              <span>{isUrlOpen ? 'Close Image Link' : 'Paste Image URL'}</span>
+              Paste Image
             </button>
           </div>
 
           {isUrlOpen && (
             <div className="mt-3 flex gap-2">
               <input
-                type="url"
+                type="text"
+                autoFocus
                 value={urlInputValue}
                 onChange={(e) => setUrlInputValue(e.target.value)}
+                onPaste={(e) => handleFieldPaste(e, fieldName, isGallery)}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') {
                     e.preventDefault();
                     handleAddImageUrl(fieldName, isGallery);
                   }
                 }}
-                placeholder="https://example.com/photo.jpg"
+                placeholder="Paste image or image link here..."
                 className="flex-1 bg-surface border border-outline/30 rounded-lg px-3 py-2 text-xs text-on-surface focus:outline-none focus:border-primary"
               />
               <button
@@ -546,6 +519,16 @@ const ItemEditorModal: React.FC<ItemEditorModalProps> = ({
                 className="px-4 py-2 rounded-lg bg-primary text-on-primary text-xs font-semibold hover:opacity-90 transition-opacity cursor-pointer"
               >
                 Add
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setUrlInputField(null);
+                  setUrlInputValue('');
+                }}
+                className="px-3 py-2 rounded-lg border border-outline/20 text-on-surface-variant text-xs font-medium hover:bg-surface-variant transition-colors cursor-pointer"
+              >
+                Cancel
               </button>
             </div>
           )}
