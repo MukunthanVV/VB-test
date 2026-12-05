@@ -34,9 +34,28 @@ export const getDisplayImageUrl = (val: any): string => {
   return '';
 };
 
-// Fast 1-pass canvas resize for images > 2.5MB; instant bypass for images <= 2.5MB
+const IMAGE_EXTENSION_REGEX = /\.(jpe?g|png|gif|webp|avif|heic|heif|bmp|svg|tiff?|ico|jfif|pjpeg|pjp|dng|raw)$/i;
+const HEIC_REGEX = /\.(heic|heif)$/i;
+
+const isSupportedImageFile = (file: File): boolean => {
+  if (file.type) {
+    if (file.type.startsWith('image/')) return true;
+    // Some Android file managers / cloud providers omit or use generic octet-stream MIME types
+    if (file.type === 'application/octet-stream' && IMAGE_EXTENSION_REGEX.test(file.name)) return true;
+    return false;
+  }
+  // If browser doesn't report MIME type, allow known image extensions or extensionless mobile URIs
+  return IMAGE_EXTENSION_REGEX.test(file.name) || !file.name.includes('.');
+};
+
+// Fast 1-pass canvas resize for decodable images > 2.5MB; instant bypass for <= 2.5MB or HEIC/HEIF
 const prepareImageQuickly = async (file: File): Promise<Blob | File> => {
-  if (file.size <= 2.5 * 1024 * 1024) {
+  if (
+    file.size <= 2.5 * 1024 * 1024 ||
+    file.type === 'image/heic' ||
+    file.type === 'image/heif' ||
+    HEIC_REGEX.test(file.name)
+  ) {
     return file;
   }
   return new Promise((resolve) => {
@@ -78,6 +97,12 @@ const prepareImageQuickly = async (file: File): Promise<Blob | File> => {
   });
 };
 
+interface UploadProgressEntry {
+  fieldName: string;
+  fileName: string;
+  progress: number;
+}
+
 const ItemEditorModal: React.FC<ItemEditorModalProps> = ({
   isOpen,
   onClose,
@@ -91,7 +116,10 @@ const ItemEditorModal: React.FC<ItemEditorModalProps> = ({
   const [formData, setFormData] = useState<any>({});
   const [error, setError] = useState<string | null>(null);
   const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved'>('idle');
-  const [uploadProgress, setUploadProgress] = useState<{ [key: string]: number }>({});
+  const [uploadProgress, setUploadProgress] = useState<{ [key: string]: UploadProgressEntry }>({});
+  const [dragActiveField, setDragActiveField] = useState<string | null>(null);
+  const [urlInputField, setUrlInputField] = useState<string | null>(null);
+  const [urlInputValue, setUrlInputValue] = useState<string>('');
   const activeDocId = useRef<string | null>(docId || null);
   const { isAdmin } = useAuth();
 
@@ -102,6 +130,9 @@ const ItemEditorModal: React.FC<ItemEditorModalProps> = ({
       setError(null);
       setSaveStatus('idle');
       setUploadProgress({});
+      setDragActiveField(null);
+      setUrlInputField(null);
+      setUrlInputValue('');
     }
   }, [isOpen, docId, initialData]);
 
@@ -126,6 +157,15 @@ const ItemEditorModal: React.FC<ItemEditorModalProps> = ({
       const targetId = activeDocId.current || docId;
       const dataToSave = { ...formData };
       delete dataToSave.id;
+
+      // Firestore addDoc does not accept deleteField() sentinels on new documents
+      if (!targetId) {
+        Object.keys(dataToSave).forEach((key) => {
+          if (dataToSave[key] && typeof dataToSave[key] === 'object' && dataToSave[key]._methodName === 'deleteField') {
+            delete dataToSave[key];
+          }
+        });
+      }
 
       const savePromise = (async () => {
         if (targetId) {
@@ -163,10 +203,35 @@ const ItemEditorModal: React.FC<ItemEditorModalProps> = ({
     setFormData({ ...formData, [e.target.name]: e.target.value });
   };
 
+  const applyUploadedUrl = (url: string, fieldName: string, isGallery: boolean) => {
+    if (isGallery) {
+      setFormData((prev: any) => {
+        const arr = prev[fieldName] ? (Array.isArray(prev[fieldName]) ? prev[fieldName] : [prev[fieldName]]) : [];
+        return {
+          ...prev,
+          [fieldName]: [...arr, url]
+        };
+      });
+    } else {
+      setFormData((prev: any) => ({ ...prev, [fieldName]: url }));
+    }
+  };
+
   const handleImageUpload = async (file: File, fieldName: string, isGallery: boolean) => {
+    if (!isSupportedImageFile(file)) {
+      setError(`Unsupported file "${file.name}". Please select an image (JPG, PNG, WEBP, HEIC, GIF, etc.).`);
+      return;
+    }
+
+    const safeName = file.name || `image-${Date.now()}.png`;
+    const uploadId = `${fieldName}::${safeName}::${Date.now()}::${Math.random().toString(36).slice(2, 7)}`;
+
     try {
       setError(null);
-      setUploadProgress(prev => ({ ...prev, [file.name]: 5 }));
+      setUploadProgress(prev => ({
+        ...prev,
+        [uploadId]: { fieldName, fileName: safeName, progress: 5 }
+      }));
 
       // Fast preparation (< 50ms)
       const fileToUpload = await prepareImageQuickly(file);
@@ -179,7 +244,13 @@ const ItemEditorModal: React.FC<ItemEditorModalProps> = ({
         xhr.upload.onprogress = (event) => {
           if (event.lengthComputable) {
             const percent = Math.round((event.loaded / event.total) * 98);
-            setUploadProgress(prev => ({ ...prev, [file.name]: Math.max(percent, 5) }));
+            setUploadProgress(prev => {
+              if (!prev[uploadId]) return prev;
+              return {
+                ...prev,
+                [uploadId]: { ...prev[uploadId], progress: Math.max(percent, 5) }
+              };
+            });
           }
         };
 
@@ -199,42 +270,131 @@ const ItemEditorModal: React.FC<ItemEditorModalProps> = ({
         xhr.onerror = () => reject(new Error('Network error during upload'));
 
         const formDataToUpload = new FormData();
-        formDataToUpload.append('file', fileToUpload, file.name);
+        formDataToUpload.append('file', fileToUpload, safeName);
         formDataToUpload.append('upload_preset', 'vbassociate');
         xhr.send(formDataToUpload);
       });
 
       setUploadProgress(prev => {
         const next = { ...prev };
-        delete next[file.name];
+        delete next[uploadId];
         return next;
       });
 
-      if (isGallery) {
-        setFormData((prev: any) => {
-          const arr = prev[fieldName] ? (Array.isArray(prev[fieldName]) ? prev[fieldName] : [prev[fieldName]]) : [];
-          return {
-            ...prev,
-            [fieldName]: [...arr, downloadURL]
-          };
-        });
-      } else {
-        setFormData((prev: any) => ({ ...prev, [fieldName]: downloadURL }));
-      }
+      applyUploadedUrl(downloadURL, fieldName, isGallery);
     } catch (err: any) {
       console.error(err);
       setError(err.message || 'Image upload failed');
-      setUploadProgress(prev => { const n = {...prev}; delete n[file.name]; return n; });
+      setUploadProgress(prev => {
+        const next = { ...prev };
+        delete next[uploadId];
+        return next;
+      });
     }
   };
 
+  const handleFilesBatch = (fileList: FileList | File[], fieldName: string, isGallery: boolean) => {
+    const files = Array.from(fileList);
+    const filesToProcess = isGallery ? files : files.slice(0, 1);
+    filesToProcess.forEach((file) => {
+      handleImageUpload(file, fieldName, isGallery);
+    });
+  };
+
   const handleImageSelection = (e: React.ChangeEvent<HTMLInputElement>, fieldName: string, isGallery: boolean) => {
-    if (e.target.files) {
-      Array.from(e.target.files).forEach(file => {
-        handleImageUpload(file, fieldName, isGallery);
-      });
+    if (e.target.files && e.target.files.length > 0) {
+      handleFilesBatch(e.target.files, fieldName, isGallery);
       e.target.value = '';
     }
+  };
+
+  const handleDrop = (e: React.DragEvent<HTMLDivElement>, fieldName: string, isGallery: boolean) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setDragActiveField(null);
+
+    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+      handleFilesBatch(e.dataTransfer.files, fieldName, isGallery);
+      return;
+    }
+
+    const uri = e.dataTransfer.getData('text/uri-list') || e.dataTransfer.getData('text/plain');
+    if (uri && /^https?:\/\//i.test(uri.trim())) {
+      setError(null);
+      applyUploadedUrl(uri.trim(), fieldName, isGallery);
+    }
+  };
+
+  const handlePasteFromClipboard = async (fieldName: string, isGallery: boolean) => {
+    try {
+      setError(null);
+      if (!navigator.clipboard || !navigator.clipboard.read) {
+        setError('Use Ctrl+V / Cmd+V or long-press Paste inside the URL option if clipboard button is unsupported on this browser.');
+        return;
+      }
+      const clipboardItems = await navigator.clipboard.read();
+      let foundImage = false;
+      for (const item of clipboardItems) {
+        const imageType = item.types.find((t) => t.startsWith('image/'));
+        if (imageType) {
+          const blob = await item.getType(imageType);
+          const ext = imageType.split('/')[1] || 'png';
+          const file = new File([blob], `clipboard-${Date.now()}.${ext}`, { type: imageType });
+          handleImageUpload(file, fieldName, isGallery);
+          foundImage = true;
+          if (!isGallery) break;
+        }
+      }
+      if (!foundImage && navigator.clipboard.readText) {
+        const text = (await navigator.clipboard.readText()).trim();
+        if (/^https?:\/\//i.test(text)) {
+          applyUploadedUrl(text, fieldName, isGallery);
+          foundImage = true;
+        }
+      }
+      if (!foundImage) {
+        setError('No image or image link found in clipboard.');
+      }
+    } catch {
+      setError('Clipboard access was denied. You can press Ctrl+V / Cmd+V directly or choose from Gallery / All Files.');
+    }
+  };
+
+  const handleModalPaste = (e: React.ClipboardEvent<HTMLDivElement>) => {
+    const activeTag = (document.activeElement?.tagName || '').toLowerCase();
+    if (activeTag === 'input' || activeTag === 'textarea') return;
+
+    const imageField = fields.find((f) => f.type === 'image-gallery' || f.type === 'image');
+    if (!imageField) return;
+
+    const items = e.clipboardData?.items;
+    if (!items) return;
+
+    const pastedFiles: File[] = [];
+    for (let i = 0; i < items.length; i++) {
+      if (items[i].type.startsWith('image/')) {
+        const file = items[i].getAsFile();
+        if (file) pastedFiles.push(file);
+      }
+    }
+
+    if (pastedFiles.length > 0) {
+      e.preventDefault();
+      handleFilesBatch(pastedFiles, imageField.name, imageField.type === 'image-gallery');
+    }
+  };
+
+  const handleAddImageUrl = (fieldName: string, isGallery: boolean) => {
+    const trimmed = urlInputValue.trim();
+    if (!trimmed) return;
+    if (!/^https?:\/\//i.test(trimmed)) {
+      setError('Please enter a valid image URL starting with http:// or https://');
+      return;
+    }
+    setError(null);
+    applyUploadedUrl(trimmed, fieldName, isGallery);
+    setUrlInputValue('');
+    setUrlInputField(null);
   };
 
   const removeGalleryImage = (fieldName: string, indexToRemove: number) => {
@@ -255,6 +415,145 @@ const ItemEditorModal: React.FC<ItemEditorModalProps> = ({
     });
   };
 
+  const renderImageUploadControls = (fieldName: string, isGallery: boolean) => {
+    const fieldUploads = Object.entries(uploadProgress).filter(([, item]) => item.fieldName === fieldName);
+    const isDragging = dragActiveField === fieldName;
+    const isUrlOpen = urlInputField === fieldName;
+
+    return (
+      <div className="flex flex-col gap-3">
+        {/* Active Uploads scoped to this field */}
+        {fieldUploads.map(([uploadId, item]) => (
+          <div key={uploadId} className="flex flex-col gap-1">
+            <div className="flex justify-between text-[11px] text-on-surface-variant font-medium">
+              <span className="truncate max-w-[75%]">{item.fileName}</span>
+              <span>{item.progress}%</span>
+            </div>
+            <div className="w-full bg-surface-variant rounded-full h-2 overflow-hidden">
+              <div className="bg-primary h-2 rounded-full transition-all duration-150" style={{ width: `${item.progress}%` }} />
+            </div>
+          </div>
+        ))}
+
+        {/* Universal Multi-Source Upload Dropzone */}
+        <div
+          onDragOver={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            if (dragActiveField !== fieldName) setDragActiveField(fieldName);
+          }}
+          onDragLeave={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            setDragActiveField(null);
+          }}
+          onDrop={(e) => handleDrop(e, fieldName, isGallery)}
+          className={`rounded-xl border-2 border-dashed p-3.5 sm:p-4 transition-colors ${
+            isDragging
+              ? 'border-primary bg-primary/10'
+              : 'border-outline/30 bg-surface-variant/30 hover:border-outline/50'
+          }`}
+        >
+          <p className="text-xs text-on-surface-variant/80 mb-3 text-center">
+            Choose from Photo Library (Recents &amp; Liked), browse any device/cloud folder, take a photo, drag &amp; drop, or paste.
+          </p>
+
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+            {/* 1. Native Photo Library / Gallery (Recents, Favorites/Liked, Albums) */}
+            <label className="flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-lg bg-primary text-on-primary text-xs font-semibold hover:opacity-90 transition-opacity cursor-pointer text-center shadow-sm">
+              <span className="material-symbols-outlined text-[16px]">photo_library</span>
+              <span>Photos / Liked</span>
+              <input
+                type="file"
+                accept="image/*"
+                multiple={isGallery}
+                onChange={(e) => handleImageSelection(e, fieldName, isGallery)}
+                className="sr-only"
+              />
+            </label>
+
+            {/* 2. Unrestricted System File Picker (All Folders, Drive, iCloud, WhatsApp, Downloads, SD Card) */}
+            <label className="flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-lg bg-surface-variant border border-outline/30 text-on-surface text-xs font-semibold hover:bg-surface-variant/80 transition-colors cursor-pointer text-center">
+              <span className="material-symbols-outlined text-[16px]">folder_open</span>
+              <span>All Files / Drive</span>
+              <input
+                type="file"
+                multiple={isGallery}
+                onChange={(e) => handleImageSelection(e, fieldName, isGallery)}
+                className="sr-only"
+              />
+            </label>
+
+            {/* 3. Direct Mobile Camera */}
+            <label className="flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-lg bg-surface-variant border border-outline/30 text-on-surface text-xs font-semibold hover:bg-surface-variant/80 transition-colors cursor-pointer text-center">
+              <span className="material-symbols-outlined text-[16px]">photo_camera</span>
+              <span>Camera</span>
+              <input
+                type="file"
+                accept="image/*"
+                capture="environment"
+                onChange={(e) => handleImageSelection(e, fieldName, isGallery)}
+                className="sr-only"
+              />
+            </label>
+
+            {/* 4. Clipboard Paste */}
+            <button
+              type="button"
+              onClick={() => handlePasteFromClipboard(fieldName, isGallery)}
+              className="flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-lg bg-surface-variant border border-outline/30 text-on-surface text-xs font-semibold hover:bg-surface-variant/80 transition-colors cursor-pointer"
+            >
+              <span className="material-symbols-outlined text-[16px]">content_paste</span>
+              <span>Paste Image</span>
+            </button>
+
+            {/* 5. Direct Image URL */}
+            <button
+              type="button"
+              onClick={() => {
+                setUrlInputField(isUrlOpen ? null : fieldName);
+                setUrlInputValue('');
+              }}
+              className={`col-span-2 sm:col-span-2 flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
+                isUrlOpen
+                  ? 'bg-primary/15 border-primary text-primary'
+                  : 'bg-surface-variant border-outline/30 text-on-surface hover:bg-surface-variant/80'
+              }`}
+            >
+              <span className="material-symbols-outlined text-[16px]">link</span>
+              <span>{isUrlOpen ? 'Close Image Link' : 'Paste Image URL'}</span>
+            </button>
+          </div>
+
+          {isUrlOpen && (
+            <div className="mt-3 flex gap-2">
+              <input
+                type="url"
+                value={urlInputValue}
+                onChange={(e) => setUrlInputValue(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    handleAddImageUrl(fieldName, isGallery);
+                  }
+                }}
+                placeholder="https://example.com/photo.jpg"
+                className="flex-1 bg-surface border border-outline/30 rounded-lg px-3 py-2 text-xs text-on-surface focus:outline-none focus:border-primary"
+              />
+              <button
+                type="button"
+                onClick={() => handleAddImageUrl(fieldName, isGallery)}
+                className="px-4 py-2 rounded-lg bg-primary text-on-primary text-xs font-semibold hover:opacity-90 transition-opacity cursor-pointer"
+              >
+                Add
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  };
+
   return (
     <AnimatePresence>
       {isOpen && (
@@ -263,6 +562,7 @@ const ItemEditorModal: React.FC<ItemEditorModalProps> = ({
             initial={{ opacity: 0, scale: 0.95 }}
             animate={{ opacity: 1, scale: 1 }}
             exit={{ opacity: 0, scale: 0.95 }}
+            onPaste={handleModalPaste}
             className="bg-surface w-full max-w-2xl rounded-2xl shadow-2xl border border-outline/20 overflow-hidden flex flex-col max-h-[90vh]"
           >
             {/* Header */}
@@ -279,7 +579,19 @@ const ItemEditorModal: React.FC<ItemEditorModalProps> = ({
 
             {/* Form Body */}
             <div className="p-6 overflow-y-auto flex-1 flex flex-col gap-6">
-              {error && <div className="p-3 bg-red-500/10 text-red-500 rounded-lg text-sm">{error}</div>}
+              {error && (
+                <div className="p-3 bg-red-500/10 text-red-500 rounded-lg text-sm flex items-center justify-between gap-2">
+                  <span>{error}</span>
+                  <button
+                    type="button"
+                    onClick={() => setError(null)}
+                    className="text-red-500 hover:opacity-70 flex-shrink-0"
+                    title="Dismiss error"
+                  >
+                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
+                  </button>
+                </div>
+              )}
 
               {fields.map((field) => (
                 <div key={field.name} className="flex flex-col gap-2">
@@ -383,7 +695,7 @@ const ItemEditorModal: React.FC<ItemEditorModalProps> = ({
                   {/* Single Image Upload */}
                   {field.type === 'image' && (
                     <div className="flex flex-col gap-3">
-                      {formData[field.name] && (
+                      {getDisplayImageUrl(formData[field.name]) && (
                         <div className="relative w-full h-52 rounded-xl overflow-hidden border border-outline/20 group bg-black/10">
                           <img
                             src={getDisplayImageUrl(formData[field.name])}
@@ -400,58 +712,49 @@ const ItemEditorModal: React.FC<ItemEditorModalProps> = ({
                           </button>
                         </div>
                       )}
-                      
-                      {/* Active Uploads for single image */}
-                      {Object.entries(uploadProgress).map(([fileName, prog]) => (
-                        <div key={fileName} className="w-full bg-surface-variant rounded-full h-2">
-                          <div className="bg-primary h-2 rounded-full transition-all" style={{ width: `${prog}%` }}></div>
-                        </div>
-                      ))}
 
-                      <input
-                        type="file"
-                        accept="image/*"
-                        onChange={(e) => handleImageSelection(e, field.name, false)}
-                        className="text-sm file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-sm file:font-semibold file:bg-primary/10 file:text-primary hover:file:bg-primary/20 transition-colors cursor-pointer"
-                      />
+                      {renderImageUploadControls(field.name, false)}
                     </div>
                   )}
 
                   {/* Image Gallery Upload */}
                   {field.type === 'image-gallery' && (
                     <div className="flex flex-col gap-4">
-                      {formData[field.name] && (
+                      {Array.isArray(formData[field.name]) ? (
+                        formData[field.name].length > 0 && (
+                          <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
+                            {formData[field.name].map((itemVal: any, i: number) => (
+                              <div key={i} className="relative aspect-square rounded-lg overflow-hidden border border-outline/20 group">
+                                <img src={getDisplayImageUrl(itemVal)} alt={`Gallery ${i}`} className="w-full h-full object-cover" />
+                                <button 
+                                  type="button"
+                                  onClick={() => removeGalleryImage(field.name, i)}
+                                  className="absolute top-2 right-2 bg-red-500 text-white p-1.5 rounded-full shadow-lg transition-transform hover:scale-110"
+                                  title="Remove Image"
+                                >
+                                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                        )
+                      ) : getDisplayImageUrl(formData[field.name]) ? (
                         <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
-                          {(Array.isArray(formData[field.name]) ? formData[field.name] : [formData[field.name]]).map((itemVal: any, i: number) => (
-                            <div key={i} className="relative aspect-square rounded-lg overflow-hidden border border-outline/20 group">
-                              <img src={getDisplayImageUrl(itemVal)} alt={`Gallery ${i}`} className="w-full h-full object-cover" />
-                              <button 
-                                type="button"
-                                onClick={() => removeGalleryImage(field.name, i)}
-                                className="absolute top-2 right-2 bg-red-500 text-white p-1.5 rounded-full shadow-lg transition-transform hover:scale-110"
-                                title="Remove Image"
-                              >
-                                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
-                              </button>
-                            </div>
-                          ))}
+                          <div className="relative aspect-square rounded-lg overflow-hidden border border-outline/20 group">
+                            <img src={getDisplayImageUrl(formData[field.name])} alt="Gallery 0" className="w-full h-full object-cover" />
+                            <button 
+                              type="button"
+                              onClick={() => removeGalleryImage(field.name, 0)}
+                              className="absolute top-2 right-2 bg-red-500 text-white p-1.5 rounded-full shadow-lg transition-transform hover:scale-110"
+                              title="Remove Image"
+                            >
+                              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
+                            </button>
+                          </div>
                         </div>
-                      )}
-                      
-                      {/* Active Uploads */}
-                      {Object.entries(uploadProgress).map(([fileName, prog]) => (
-                        <div key={fileName} className="w-full bg-surface-variant rounded-full h-2 mb-2">
-                          <div className="bg-primary h-2 rounded-full transition-all" style={{ width: `${prog}%` }}></div>
-                        </div>
-                      ))}
+                      ) : null}
 
-                      <input
-                        type="file"
-                        accept="image/*"
-                        multiple
-                        onChange={(e) => handleImageSelection(e, field.name, true)}
-                        className="text-sm file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-sm file:font-semibold file:bg-primary/10 file:text-primary hover:file:bg-primary/20 transition-colors cursor-pointer"
-                      />
+                      {renderImageUploadControls(field.name, true)}
                     </div>
                   )}
                 </div>
