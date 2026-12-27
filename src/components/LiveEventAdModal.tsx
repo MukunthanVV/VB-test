@@ -92,12 +92,17 @@ const LiveEventAdModal: React.FC = () => {
     return () => unsub();
   }, []);
 
-  const visibleAds = useMemo(() => {
+  const isHomePage = location.pathname === '/';
+  // Never cover the admin login portal
+  const isAdminRoute = location.pathname.startsWith('/admin');
+  const activeTodayAds = useMemo(() => {
     const today = getLocalTodayYYYYMMDD();
-    return ads.filter(
-      (ad) => isSiteAdActive(ad, today) && !dismissedKeys.has(getAdSessionKey(ad))
-    );
-  }, [ads, dismissedKeys]);
+    return ads.filter((ad) => isSiteAdActive(ad, today));
+  }, [ads]);
+
+  const visibleAds = useMemo(() => {
+    return activeTodayAds.filter((ad) => !dismissedKeys.has(getAdSessionKey(ad)));
+  }, [activeTodayAds, dismissedKeys]);
 
   // Keep activeIndex in bounds when visibleAds changes
   useEffect(() => {
@@ -106,10 +111,24 @@ const LiveEventAdModal: React.FC = () => {
     }
   }, [visibleAds.length, activeIndex]);
 
-  // Never cover the admin login portal
-  const isAdminRoute = location.pathname.startsWith('/admin');
   const shouldDisplay = readyToShow && !isAdminRoute && visibleAds.length > 0;
   const currentAd = visibleAds[activeIndex] || visibleAds[0];
+
+  // Re-open popup ad every 1 minute while the visitor is on the home page
+  useEffect(() => {
+    if (!readyToShow || !isHomePage || visibleAds.length > 0 || activeTodayAds.length === 0) {
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      const emptySet = new Set<string>();
+      setDismissedKeys(emptySet);
+      saveDismissedKeys(emptySet);
+      setActiveIndex(0);
+    }, 60_000);
+
+    return () => clearTimeout(timer);
+  }, [readyToShow, isHomePage, visibleAds.length, activeTodayAds.length]);
 
   const dismissVisibleAds = () => {
     const next = new Set(dismissedKeys);
@@ -209,7 +228,7 @@ const LiveEventAdModal: React.FC = () => {
           {/* Live Event Badge */}
           <div className="absolute top-4 left-4 z-20 flex items-center gap-2 px-3 py-1.5 rounded-full bg-black/65 border border-white/15 backdrop-blur-md pointer-events-none">
             <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-            <span className="font-label-caps text-[10px] tracking-[0.2em] uppercase text-emerald-300 font-semibold">
+            <span className="font-sans text-[11px] tracking-wide uppercase text-emerald-300 font-semibold">
               Live Event
             </span>
           </div>
@@ -247,37 +266,37 @@ const LiveEventAdModal: React.FC = () => {
           </div>
 
           {/* Ad Content & Navigation Callout */}
-          <div className="p-5 sm:p-7 flex flex-col gap-3 bg-[#1A1A1A]">
+          <div className="p-5 sm:p-7 flex flex-col gap-3 bg-[#1A1A1A] font-sans">
             {currentAd.divisionTitle && (
-              <span className="font-label-caps text-[10px] sm:text-xs tracking-[0.2em] uppercase text-[#C5A059]">
+              <span className="font-sans text-xs tracking-wider uppercase font-semibold text-[#C5A059]">
                 {currentAd.divisionTitle}
               </span>
             )}
 
-            <h3 className="text-xl sm:text-2xl font-bold uppercase tracking-tight text-white leading-tight break-words">
+            <h3 className="text-xl sm:text-2xl font-bold uppercase tracking-tight text-white leading-tight break-words font-sans">
               {currentAd.title}
             </h3>
 
             {currentAd.description && (
-              <p className="text-xs sm:text-sm text-white/75 line-clamp-2 leading-relaxed">
+              <p className="text-xs sm:text-sm text-white/75 line-clamp-2 leading-relaxed font-sans">
                 {currentAd.description}
               </p>
             )}
 
-            <div className="pt-2 mt-1 border-t border-white/10 flex items-center justify-between gap-3 flex-wrap">
+            <div className="pt-2.5 mt-1 border-t border-white/10 flex items-center justify-between gap-3 flex-wrap">
               {formattedEnd ? (
-                <span className="font-label-caps text-[10px] sm:text-[11px] tracking-wider uppercase text-white/60">
-                  Open Until {formattedEnd}
+                <span className="font-sans text-xs tracking-wide text-white/70 font-medium">
+                  Open until {formattedEnd}
                 </span>
               ) : (
-                <span className="font-label-caps text-[10px] sm:text-[11px] tracking-wider uppercase text-white/60">
-                  Tap to Explore
+                <span className="font-sans text-xs tracking-wide text-white/70 font-medium">
+                  Tap to explore
                 </span>
               )}
 
-              <span className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-white text-[#1A1A1A] group-hover:bg-[#D7D1C9] transition-colors font-label-caps text-[10px] sm:text-xs tracking-widest uppercase font-semibold shadow-sm ml-auto">
+              <span className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-white text-[#1A1A1A] group-hover:bg-[#D7D1C9] transition-colors font-sans text-xs tracking-wider uppercase font-semibold shadow-sm ml-auto">
                 <span>View Event</span>
-                <span className="material-symbols-outlined text-[14px] transition-transform duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5">
+                <span className="material-symbols-outlined text-[15px] transition-transform duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5">
                   north_east
                 </span>
               </span>
