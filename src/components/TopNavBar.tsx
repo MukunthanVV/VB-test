@@ -2,6 +2,8 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import PremiumToggle from './PremiumToggle';
 import { useAuth } from '../contexts/AuthContext';
+import { useActiveSiteAds } from '../hooks/useActiveSiteAds';
+import { formatAdEndDate, type SiteAdRecord } from '../utils/siteAds';
 
 const navLinks = [
   { id: 'about', label: 'ABOUT' },
@@ -14,11 +16,45 @@ const navLinks = [
 const TopNavBar: React.FC = () => {
   const [activeSection, setActiveSection] = useState<string>('');
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState<boolean>(false);
+  const [dismissedBannerKeys, setDismissedBannerKeys] = useState<string[]>(() => {
+    try {
+      const raw = sessionStorage.getItem('vb_dismissed_top_banners');
+      return raw ? JSON.parse(raw) : [];
+    } catch {
+      return [];
+    }
+  });
   const location = useLocation();
   const navigate = useNavigate();
   const { isAdmin } = useAuth();
+  const { activeAds } = useActiveSiteAds();
   const menuRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
+
+  const visibleTopBanners =
+    location.pathname === '/'
+      ? activeAds.filter((ad) => !dismissedBannerKeys.includes(`${ad.id}_${ad.updatedAt || 0}`))
+      : [];
+
+  const handleDismissBanner = (e: React.MouseEvent, ad: SiteAdRecord) => {
+    e.stopPropagation();
+    const key = `${ad.id}_${ad.updatedAt || 0}`;
+    setDismissedBannerKeys((prev) => {
+      const next = prev.includes(key) ? prev : [...prev, key];
+      try {
+        sessionStorage.setItem('vb_dismissed_top_banners', JSON.stringify(next));
+      } catch {
+        // Ignore storage errors
+      }
+      return next;
+    });
+  };
+
+  const handleBannerClick = (ad: SiteAdRecord) => {
+    const targetPath = ad.targetPath || '/';
+    const hashPart = ad.targetHash ? `#${ad.targetHash.replace(/^#/, '')}` : '';
+    navigate(`${targetPath}${hashPart}`);
+  };
 
   useEffect(() => {
     if (location.pathname !== '/') return;
@@ -188,6 +224,73 @@ const TopNavBar: React.FC = () => {
           </button>
         </div>
       </div>
+
+      {/* Full-Width Top Live Event Notification Strip(s) Directly Below Header */}
+      {visibleTopBanners.length > 0 && (
+        <div className="w-full border-t border-outline-variant bg-surface-variant/95 dark:bg-[#181818]/95 backdrop-blur-md divide-y divide-outline-variant">
+          {visibleTopBanners.map((ad) => {
+            const formattedEnd = formatAdEndDate(ad.endDate);
+            return (
+              <div
+                key={ad.id}
+                onClick={() => handleBannerClick(ad)}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    handleBannerClick(ad);
+                  }
+                }}
+                aria-label={`Live event notification: ${ad.title}`}
+                className="w-full px-4 sm:px-6 lg:px-8 xl:px-12 2xl:px-margin-desktop py-2 sm:py-2.5 flex items-center justify-between gap-3 max-w-container-max mx-auto cursor-pointer hover:bg-surface-container-high/70 dark:hover:bg-white/5 transition-colors font-sans group"
+              >
+                <div className="flex items-center gap-2.5 sm:gap-3.5 min-w-0 flex-1">
+                  <img
+                    src={ad.imageUrl}
+                    alt={ad.title}
+                    className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg object-cover border border-outline flex-shrink-0"
+                  />
+
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#1B4A32]/10 dark:bg-emerald-500/15 border border-[#1B4A32]/25 dark:border-emerald-400/30 text-[#1B4A32] dark:text-emerald-300 text-[10px] sm:text-[11px] font-bold uppercase tracking-wider flex-shrink-0">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#1B4A32] dark:bg-emerald-400 animate-pulse" />
+                    <span>Live</span>
+                  </span>
+
+                  <span className="text-xs sm:text-sm font-bold uppercase tracking-tight text-on-surface truncate">
+                    {ad.title}
+                  </span>
+
+                  {formattedEnd && (
+                    <span className="hidden md:inline-block text-xs text-on-surface-variant whitespace-nowrap flex-shrink-0">
+                      • Till {formattedEnd}
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-2 sm:gap-3 flex-shrink-0">
+                  <span className="hidden sm:inline-flex items-center gap-1 px-3 py-1 rounded-full bg-on-surface text-background group-hover:bg-primary group-hover:text-on-primary transition-colors text-[11px] font-semibold uppercase tracking-wider">
+                    <span>View Event</span>
+                    <span className="material-symbols-outlined text-[13px] transition-transform duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5">
+                      north_east
+                    </span>
+                  </span>
+
+                  <button
+                    type="button"
+                    onClick={(e) => handleDismissBanner(e, ad)}
+                    aria-label={`Dismiss ${ad.title} notification`}
+                    title="Close"
+                    className="w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center text-on-surface/70 hover:text-on-surface hover:bg-black/10 dark:hover:bg-white/10 transition-colors cursor-pointer flex-shrink-0"
+                  >
+                    <span className="material-symbols-outlined text-[18px] leading-none">close</span>
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
 
       {/* Mobile & Tablet Drawer Menu */}
       <div 
