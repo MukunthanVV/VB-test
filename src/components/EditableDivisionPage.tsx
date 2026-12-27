@@ -10,7 +10,7 @@ import type { FieldConfig } from './admin/ItemEditorModal';
 import ResponsiveImage, { type ResponsiveImageSource } from './ResponsiveImage';
 import { CarStatusStamp } from './CarStatusStamp';
 import { SwipeDots } from './SwipeDots';
-import { deactivateSiteAd } from '../utils/siteAds';
+import { deactivateSiteAd, getLocalTodayYYYYMMDD } from '../utils/siteAds';
 import FormattedDescription from './FormattedDescription';
 
 const AnimatedTopo = React.lazy(() => import('./AnimatedTopo'));
@@ -25,6 +25,7 @@ interface ServiceData {
   status?: string;
   whatsapp?: string;
   image_focus?: string;
+  adEndDate?: string;
 }
 
 interface HeroData {
@@ -150,9 +151,14 @@ const EditableDivisionPage: React.FC<EditableDivisionPageProps> = ({ pageId, fal
   const isCarPage = pageId === 'zKNi37OfWQFhk27pQXCR' || pageId === 's2';
 
   // Determine effective status (defaults to 'Live' for Pre-Owned car listings if unset)
+  // Automatically expires Live status/stickers on event/non-car pages once adEndDate has passed
   const getEffectiveStatus = (service: ServiceData) => {
+    const endDate = typeof service.adEndDate === 'string' ? service.adEndDate.trim() : '';
+    const isExpired = !isCarPage && Boolean(endDate) && getLocalTodayYYYYMMDD() > endDate;
+
     if (service.status !== undefined && service.status !== '') {
       if (service.status.toLowerCase() === 'none') return '';
+      if (isExpired && service.status.toLowerCase() === 'live') return '';
       return service.status;
     }
     if (service.status === '') {

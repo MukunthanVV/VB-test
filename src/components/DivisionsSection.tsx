@@ -9,7 +9,14 @@ import ItemEditorModal from './admin/ItemEditorModal';
 import type { FieldConfig } from './admin/ItemEditorModal';
 import ResponsiveImage from './ResponsiveImage';
 import { SwipeDots } from './SwipeDots';
-import { deactivateSiteAd, DIVISION_ACTIVITY_COLLECTION, SITE_ADS_COLLECTION } from '../utils/siteAds';
+import {
+  deactivateSiteAd,
+  DIVISION_ACTIVITY_COLLECTION,
+  SITE_ADS_COLLECTION,
+  getLocalTodayYYYYMMDD,
+  isSiteAdActive,
+  type SiteAdRecord,
+} from '../utils/siteAds';
 import FormattedDescription from './FormattedDescription';
 
 
@@ -97,11 +104,20 @@ const imageVariants: Variants = {
   visible: { opacity: 1, x: 0, transition: { duration: 0.8, ease: "easeOut" } }
 };
 
-const DivisionCard = ({ item, index, displayNumber, isAdmin, onEdit, onDelete }: any) => {
+const DivisionCard = ({ item, index, displayNumber, liveAd, isAdmin, onEdit, onDelete }: any) => {
   const [currentMotorImage, setCurrentMotorImage] = useState(0);
   const isReversed = index % 2 !== 0;
 
   const images = item.images && item.images.length > 0 ? item.images : [];
+  const today = getLocalTodayYYYYMMDD();
+  const hasOwnLiveStatus =
+    typeof item.status === 'string' &&
+    item.status.trim().toLowerCase() === 'live' &&
+    (!item.adEndDate || today <= String(item.adEndDate).trim());
+  const isLive = Boolean((liveAd && isSiteAdActive(liveAd, today)) || hasOwnLiveStatus);
+  const liveHref = liveAd
+    ? `${liveAd.targetPath || `/division/${item.id}`}${liveAd.targetHash ? `#${liveAd.targetHash}` : ''}`
+    : `/division/${item.id}`;
 
   const nextImage = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -129,6 +145,20 @@ const DivisionCard = ({ item, index, displayNumber, isAdmin, onEdit, onDelete }:
         viewport={{ once: true, margin: "-100px" }}
         className={`w-full md:w-[40%] relative min-h-[340px] sm:min-h-[400px] md:min-h-[460px] lg:min-h-[560px] xl:min-h-[620px] bg-[#8F8A8B] dark:bg-neutral-800 flex flex-col justify-center items-center group/slider flex-shrink-0 ${isReversed ? 'border-l border-outline' : 'border-r border-outline'}`}
       >
+        {/* Live Event Sticker (only active until the event end date) */}
+        {isLive && (
+          <Link
+            to={liveHref}
+            onClick={(e) => e.stopPropagation()}
+            title={liveAd?.title ? `Live Event: ${liveAd.title}` : 'Live Event'}
+            className="absolute top-4 left-4 z-20 inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-black/75 hover:bg-black text-emerald-300 border border-emerald-400/40 backdrop-blur-md shadow-lg transition-transform duration-200 hover:scale-105 font-sans"
+          >
+            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse flex-shrink-0" />
+            <span className="text-[11px] font-bold uppercase tracking-wider leading-none">
+              Live
+            </span>
+          </Link>
+        )}
         {images.length > 0 ? (
           <>
             <AnimatePresence initial={false}>
@@ -228,6 +258,7 @@ const DivisionsSection: React.FC = () => {
     }
   });
   const [adActivity, setAdActivity] = useState<Record<string, number>>({});
+  const [liveAdByDivision, setLiveAdByDivision] = useState<Record<string, SiteAdRecord>>({});
 
   useEffect(() => {
     const q = query(collection(db, 'services'));
@@ -281,8 +312,10 @@ const DivisionsSection: React.FC = () => {
       query(collection(db, SITE_ADS_COLLECTION)),
       (snapshot) => {
         const nextMap: Record<string, number> = {};
+        const nextLiveMap: Record<string, SiteAdRecord> = {};
+        const today = getLocalTodayYYYYMMDD();
         snapshot.docs.forEach((d) => {
-          const val = d.data();
+          const val = { ...d.data(), id: d.id } as SiteAdRecord;
           const match = typeof val?.sourceCollection === 'string'
             ? val.sourceCollection.match(/^division_(.+)_services$/)
             : null;
@@ -290,9 +323,17 @@ const DivisionsSection: React.FC = () => {
             const divId = match[1];
             const ts = Number(val.updatedAt) || 0;
             nextMap[divId] = Math.max(nextMap[divId] || 0, ts);
+
+            if (isSiteAdActive(val, today)) {
+              const prevLive = nextLiveMap[divId];
+              if (!prevLive || ts >= (prevLive.updatedAt || 0)) {
+                nextLiveMap[divId] = val;
+              }
+            }
           }
         });
         setAdActivity(nextMap);
+        setLiveAdByDivision(nextLiveMap);
       },
       () => {}
     );
@@ -373,6 +414,7 @@ const DivisionsSection: React.FC = () => {
               item={item}
               index={index}
               displayNumber={String(index + 1).padStart(2, '0')}
+              liveAd={liveAdByDivision[item.id]}
               isAdmin={isAdmin}
               onEdit={handleEdit}
               onDelete={handleDelete}
