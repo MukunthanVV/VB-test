@@ -4,6 +4,7 @@ import PremiumToggle from './PremiumToggle';
 import { useAuth } from '../contexts/AuthContext';
 import { useActiveSiteAds } from '../hooks/useActiveSiteAds';
 import { formatAdEndDate, type SiteAdRecord } from '../utils/siteAds';
+import RedLivePulseDot from './RedLivePulseDot';
 
 const navLinks = [
   { id: 'about', label: 'ABOUT' },
@@ -16,14 +17,8 @@ const navLinks = [
 const TopNavBar: React.FC = () => {
   const [activeSection, setActiveSection] = useState<string>('');
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState<boolean>(false);
-  const [dismissedBannerKeys, setDismissedBannerKeys] = useState<string[]>(() => {
-    try {
-      const raw = sessionStorage.getItem('vb_dismissed_top_banners');
-      return raw ? JSON.parse(raw) : [];
-    } catch {
-      return [];
-    }
-  });
+  // In-memory dismissal only so refreshing the page displays the notification again
+  const [dismissedBannerKeys, setDismissedBannerKeys] = useState<string[]>([]);
   const location = useLocation();
   const navigate = useNavigate();
   const { isAdmin } = useAuth();
@@ -39,15 +34,7 @@ const TopNavBar: React.FC = () => {
   const handleDismissBanner = (e: React.MouseEvent, ad: SiteAdRecord) => {
     e.stopPropagation();
     const key = `${ad.id}_${ad.updatedAt || 0}`;
-    setDismissedBannerKeys((prev) => {
-      const next = prev.includes(key) ? prev : [...prev, key];
-      try {
-        sessionStorage.setItem('vb_dismissed_top_banners', JSON.stringify(next));
-      } catch {
-        // Ignore storage errors
-      }
-      return next;
-    });
+    setDismissedBannerKeys((prev) => (prev.includes(key) ? prev : [...prev, key]));
   };
 
   const handleBannerClick = (ad: SiteAdRecord) => {
@@ -252,10 +239,7 @@ const TopNavBar: React.FC = () => {
                     className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg object-cover border border-outline flex-shrink-0"
                   />
 
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#1B4A32]/10 dark:bg-emerald-500/15 border border-[#1B4A32]/25 dark:border-emerald-400/30 text-[#1B4A32] dark:text-emerald-300 text-[10px] sm:text-[11px] font-bold uppercase tracking-wider flex-shrink-0">
-                    <span className="w-1.5 h-1.5 rounded-full bg-[#1B4A32] dark:bg-emerald-400 animate-pulse" />
-                    <span>Live</span>
-                  </span>
+                  <RedLivePulseDot title="Live Event" />
 
                   <span className="text-xs sm:text-sm font-bold uppercase tracking-tight text-on-surface truncate">
                     {ad.title}

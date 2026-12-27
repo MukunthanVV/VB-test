@@ -18,6 +18,7 @@ import {
   type SiteAdRecord,
 } from '../utils/siteAds';
 import FormattedDescription from './FormattedDescription';
+import RedLivePulseDot from './RedLivePulseDot';
 
 
 const fallbackServices = [
@@ -151,10 +152,10 @@ const DivisionCard = ({ item, index, displayNumber, liveAd, isAdmin, onEdit, onD
             to={liveHref}
             onClick={(e) => e.stopPropagation()}
             title={liveAd?.title ? `Live Event: ${liveAd.title}` : 'Live Event'}
-            className="absolute top-4 left-4 z-20 inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-black/75 hover:bg-black text-emerald-300 border border-emerald-400/40 backdrop-blur-md shadow-lg transition-transform duration-200 hover:scale-105 font-sans"
+            className="absolute top-4 left-4 z-20 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-surface/95 dark:bg-black/80 text-on-surface dark:text-white border border-outline backdrop-blur-md shadow-lg transition-transform duration-200 hover:scale-105 font-sans"
           >
-            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse flex-shrink-0" />
-            <span className="text-[11px] font-bold uppercase tracking-wider leading-none">
+            <RedLivePulseDot size="sm" title="Live Event" />
+            <span className="text-[11px] font-bold uppercase tracking-wider leading-none pr-0.5">
               Live
             </span>
           </Link>

@@ -5,6 +5,7 @@ import { SwipeDots } from './SwipeDots';
 import FormattedDescription from './FormattedDescription';
 import { useActiveSiteAds } from '../hooks/useActiveSiteAds';
 import { type SiteAdRecord, formatAdEndDate } from '../utils/siteAds';
+import RedLivePulseDot from './RedLivePulseDot';
 
 const DISMISSED_ADS_KEY = 'vb_dismissed_site_ads';
 
@@ -176,9 +177,9 @@ const LiveEventAdModal: React.FC = () => {
           </button>
 
           {/* Live Event Badge */}
-          <div className="absolute top-4 left-4 z-20 flex items-center gap-2 px-3 py-1.5 rounded-full bg-surface/90 dark:bg-black/75 border border-outline backdrop-blur-md pointer-events-none shadow-sm">
-            <span className="w-2 h-2 rounded-full bg-[#1B4A32] dark:bg-emerald-400 animate-pulse" />
-            <span className="font-sans text-[11px] tracking-wide uppercase text-[#1B4A32] dark:text-emerald-300 font-bold">
+          <div className="absolute top-4 left-4 z-20 flex items-center gap-1.5 px-3 py-1 rounded-full bg-surface/95 dark:bg-black/75 border border-outline backdrop-blur-md pointer-events-none shadow-sm">
+            <RedLivePulseDot size="sm" title="Live Event" />
+            <span className="font-sans text-[11px] tracking-wide uppercase text-on-surface dark:text-white font-bold pr-0.5">
               Live Event
             </span>
           </div>
