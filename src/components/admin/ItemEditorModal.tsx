@@ -3,6 +3,17 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { db } from '../../firebase';
 import { doc, addDoc, setDoc, collection, deleteField } from 'firebase/firestore';
 import { useAuth } from '../../contexts/AuthContext';
+import { extractAllImageUrls, syncSiteAdForItem } from '../../utils/siteAds';
+
+export interface AdPromotionConfig {
+  enabled: boolean;
+  targetRoute: string;
+  targetSectionPrefix?: string;
+  divisionTitle?: string;
+  imageFieldName: string;
+  titleFieldName?: string;
+  descFieldName?: string;
+}
 
 export type FieldConfig = {
   name: string;
@@ -23,6 +34,7 @@ interface ItemEditorModalProps {
   initialData?: any;
   fields: FieldConfig[];
   onSuccess?: () => void;
+  adConfig?: AdPromotionConfig;
 }
 
 export const getDisplayImageUrl = (val: any): string => {
@@ -111,7 +123,8 @@ const ItemEditorModal: React.FC<ItemEditorModalProps> = ({
   docId,
   initialData,
   fields,
-  onSuccess
+  onSuccess,
+  adConfig
 }) => {
   const [formData, setFormData] = useState<any>({});
   const [error, setError] = useState<string | null>(null);
@@ -150,6 +163,16 @@ const ItemEditorModal: React.FC<ItemEditorModalProps> = ({
         return;
       }
     }
+
+    const templateAdImages = adConfig?.enabled ? extractAllImageUrls(formData[adConfig.imageFieldName]) : [];
+    const resolvedAdImage = adConfig?.enabled
+      ? (getDisplayImageUrl(formData.adImage) || templateAdImages[0] || '')
+      : '';
+
+    if (adConfig?.enabled && formData.postAd && !resolvedAdImage) {
+      setError('Please upload or select an image for the Popup Ad.');
+      return;
+    }
     
     setSaveStatus('saving');
     setError(null);
@@ -157,6 +180,17 @@ const ItemEditorModal: React.FC<ItemEditorModalProps> = ({
       const targetId = activeDocId.current || docId;
       const dataToSave = { ...formData };
       delete dataToSave.id;
+
+      if (adConfig?.enabled) {
+        if (dataToSave.postAd) {
+          dataToSave.adImage = resolvedAdImage;
+          if (!dataToSave.adCreatedAt) {
+            dataToSave.adCreatedAt = Date.now();
+          }
+        } else if (dataToSave.postAd === undefined) {
+          dataToSave.postAd = false;
+        }
+      }
 
       // Firestore addDoc does not accept deleteField() sentinels on new documents
       if (!targetId) {
@@ -168,12 +202,35 @@ const ItemEditorModal: React.FC<ItemEditorModalProps> = ({
       }
 
       const savePromise = (async () => {
+        let finalDocId = targetId || '';
         if (targetId) {
           await setDoc(doc(db, collectionName, targetId), dataToSave, { merge: true });
           if (!activeDocId.current) activeDocId.current = targetId;
         } else {
           const newDoc = await addDoc(collection(db, collectionName), dataToSave);
           activeDocId.current = newDoc.id;
+          finalDocId = newDoc.id;
+        }
+
+        if (adConfig?.enabled && finalDocId && (dataToSave.postAd || initialData?.postAd)) {
+          const targetPath = adConfig.targetRoute.includes('{id}')
+            ? adConfig.targetRoute.replace('{id}', finalDocId)
+            : adConfig.targetRoute;
+          const targetHash = adConfig.targetSectionPrefix ? `${adConfig.targetSectionPrefix}${finalDocId}` : '';
+
+          await syncSiteAdForItem({
+            collectionName,
+            docId: finalDocId,
+            active: Boolean(dataToSave.postAd),
+            title: dataToSave[adConfig.titleFieldName || 'title'] || '',
+            description: dataToSave[adConfig.descFieldName || 'description'] || '',
+            divisionTitle: adConfig.divisionTitle || '',
+            imageUrl: resolvedAdImage,
+            endDate: dataToSave.adEndDate || '',
+            targetPath,
+            targetHash,
+            existingCreatedAt: dataToSave.adCreatedAt,
+          });
         }
       })();
 
@@ -742,6 +799,154 @@ const ItemEditorModal: React.FC<ItemEditorModalProps> = ({
                   )}
                 </div>
               ))}
+
+              {/* Website Popup Ad Promotion Controls */}
+              {adConfig?.enabled && (() => {
+                const templateImages = extractAllImageUrls(formData[adConfig.imageFieldName]);
+                const selectedAdImg = getDisplayImageUrl(formData.adImage) || templateImages[0] || '';
+                const isCustomAdImg = Boolean(selectedAdImg && !templateImages.includes(selectedAdImg));
+                const isPostAdEnabled = Boolean(formData.postAd);
+
+                return (
+                  <div className="flex flex-col gap-4 pt-4 border-t border-outline/15">
+                    <div className="flex flex-col">
+                      <label className="text-sm font-semibold uppercase tracking-wider text-on-surface-variant">
+                        Website Popup Ad (Live Visitor Announcement)
+                      </label>
+                      <p className="text-xs text-on-surface-variant/70 mt-0.5">
+                        Display this item as a clickable popup ad when visitors open the website until the booking date ends.
+                      </p>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setError(null);
+                          setFormData((prev: any) => ({
+                            ...prev,
+                            postAd: true,
+                            adImage: getDisplayImageUrl(prev.adImage) || templateImages[0] || '',
+                          }));
+                        }}
+                        className={`flex items-center justify-between p-3 rounded-xl border-2 font-bold text-xs transition-all cursor-pointer ${
+                          isPostAdEnabled
+                            ? 'border-[#1B3B2B] bg-[#1B3B2B]/10 text-[#1B3B2B] dark:text-emerald-400 shadow-sm ring-2 ring-primary/40 scale-[1.01]'
+                            : 'border-outline/20 hover:border-outline/50 bg-surface-variant/40 text-on-surface/70'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2">
+                          <span className="w-2.5 h-2.5 rounded-full bg-[#1B3B2B] dark:bg-emerald-400" />
+                          <span>Post as Popup Ad</span>
+                        </div>
+                        {isPostAdEnabled && <span className="text-xs font-black">✓</span>}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setError(null);
+                          setFormData((prev: any) => ({ ...prev, postAd: false }));
+                        }}
+                        className={`flex items-center justify-between p-3 rounded-xl border-2 font-bold text-xs transition-all cursor-pointer ${
+                          !isPostAdEnabled
+                            ? 'border-outline/40 bg-surface-variant text-on-surface shadow-sm ring-2 ring-primary/20'
+                            : 'border-outline/20 hover:border-outline/50 bg-surface-variant/40 text-on-surface/70'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2">
+                          <span className="w-2.5 h-2.5 rounded-full bg-neutral-400" />
+                          <span>No Popup Ad</span>
+                        </div>
+                        {!isPostAdEnabled && <span className="text-xs font-black">✓</span>}
+                      </button>
+                    </div>
+
+                    {isPostAdEnabled && (
+                      <div className="flex flex-col gap-4 p-4 rounded-xl bg-surface-variant/40 border border-outline/20">
+                        {/* Booking / Ad End Date */}
+                        <div className="flex flex-col gap-1.5">
+                          <label className="text-xs font-semibold uppercase tracking-wider text-on-surface-variant">
+                            Event / Booking End Date (Optional)
+                          </label>
+                          <input
+                            type="date"
+                            name="adEndDate"
+                            value={formData.adEndDate || ''}
+                            onChange={handleChange}
+                            className="bg-surface border border-outline/20 rounded-lg p-2.5 text-sm text-on-surface focus:outline-none focus:border-primary transition-colors"
+                          />
+                          <p className="text-[11px] text-on-surface-variant/70">
+                            The popup ad stays live through this date and hides automatically afterward. Leave blank to keep active manually.
+                          </p>
+                        </div>
+
+                        {/* Ad Image Selector from Template Images + Optional Custom Upload */}
+                        <div className="flex flex-col gap-2.5">
+                          <label className="text-xs font-semibold uppercase tracking-wider text-on-surface-variant">
+                            Select Image for Popup Ad
+                          </label>
+
+                          {templateImages.length > 0 && (
+                            <div className="grid grid-cols-3 sm:grid-cols-4 gap-2.5">
+                              {templateImages.map((imgUrl, idx) => {
+                                const isSelected = selectedAdImg === imgUrl;
+                                return (
+                                  <button
+                                    key={`${imgUrl}-${idx}`}
+                                    type="button"
+                                    onClick={() => {
+                                      setError(null);
+                                      setFormData((prev: any) => ({ ...prev, adImage: imgUrl }));
+                                    }}
+                                    className={`relative aspect-square rounded-lg overflow-hidden border-2 transition-all cursor-pointer ${
+                                      isSelected
+                                        ? 'border-primary ring-2 ring-primary/40 scale-[1.02]'
+                                        : 'border-outline/20 opacity-75 hover:opacity-100'
+                                    }`}
+                                  >
+                                    <img src={imgUrl} alt={`Ad choice ${idx + 1}`} className="w-full h-full object-cover" />
+                                    {isSelected && (
+                                      <span className="absolute bottom-1 left-1 right-1 bg-primary text-on-primary text-[9px] font-bold uppercase tracking-wider py-0.5 rounded text-center shadow">
+                                        Ad Image
+                                      </span>
+                                    )}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          )}
+
+                          {isCustomAdImg && (
+                            <div className="relative w-full h-40 rounded-xl overflow-hidden border-2 border-primary">
+                              <img src={selectedAdImg} alt="Custom ad" className="w-full h-full object-cover" />
+                              <span className="absolute bottom-2 left-2 bg-primary text-on-primary text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full shadow">
+                                Selected Ad Image
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => setFormData((prev: any) => ({ ...prev, adImage: '' }))}
+                                className="absolute top-2 right-2 bg-red-500 text-white p-1.5 rounded-full shadow-lg hover:scale-110 transition-transform"
+                                title="Remove custom ad image"
+                              >
+                                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
+                              </button>
+                            </div>
+                          )}
+
+                          {templateImages.length === 0 && !isCustomAdImg && (
+                            <p className="text-xs text-amber-600 dark:text-amber-400">
+                              Upload images above to use this template&apos;s image, or upload/paste a dedicated ad image below:
+                            </p>
+                          )}
+
+                          {renderImageUploadControls('adImage', false)}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
             </div>
             
             {/* Footer */}

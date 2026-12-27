@@ -9,6 +9,7 @@ import ItemEditorModal from './admin/ItemEditorModal';
 import type { FieldConfig } from './admin/ItemEditorModal';
 import ResponsiveImage from './ResponsiveImage';
 import { SwipeDots } from './SwipeDots';
+import { deactivateSiteAd } from '../utils/siteAds';
 
 
 const fallbackServices = [
@@ -112,7 +113,7 @@ const DivisionCard = ({ item, index, isAdmin, onEdit, onDelete }: any) => {
   };
 
   return (
-    <div className={`flex flex-col ${isReversed ? 'md:flex-row-reverse' : 'md:flex-row'} overflow-hidden rounded-[2rem] bg-[#988E8B] dark:bg-neutral-900 shadow-xl w-full relative group`}>
+    <div id={`division-card-${item.id}`} className={`flex flex-col ${isReversed ? 'md:flex-row-reverse' : 'md:flex-row'} overflow-hidden rounded-[2rem] bg-[#988E8B] dark:bg-neutral-900 shadow-xl w-full relative group transition-all duration-500`}>
       {isAdmin && (
         <div className="absolute top-4 right-4 z-30">
           <InlineEditControls onEdit={() => onEdit(item)} onDelete={() => onDelete(item.id)} />
@@ -272,6 +273,7 @@ const DivisionsSection: React.FC = () => {
   const handleDelete = async (id: string) => {
     if (window.confirm('Delete this service division?')) {
       await setDoc(doc(db, 'services', id), { deleted: true });
+      await deactivateSiteAd('services', id);
     }
   };
 
@@ -322,6 +324,14 @@ const DivisionsSection: React.FC = () => {
         docId={editingItem?.id}
         initialData={editingItem || {}}
         fields={serviceFields}
+        adConfig={{
+          enabled: true,
+          targetRoute: '/division/{id}',
+          divisionTitle: editingItem?.category || 'VB ASSOCIATES',
+          imageFieldName: 'images',
+          titleFieldName: 'title',
+          descFieldName: 'description',
+        }}
       />
     </section>
   );

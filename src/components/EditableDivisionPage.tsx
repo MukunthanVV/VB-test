@@ -10,6 +10,7 @@ import type { FieldConfig } from './admin/ItemEditorModal';
 import ResponsiveImage, { type ResponsiveImageSource } from './ResponsiveImage';
 import { CarStatusStamp } from './CarStatusStamp';
 import { SwipeDots } from './SwipeDots';
+import { deactivateSiteAd } from '../utils/siteAds';
 
 const AnimatedTopo = React.lazy(() => import('./AnimatedTopo'));
 
@@ -322,6 +323,7 @@ const EditableDivisionPage: React.FC<EditableDivisionPageProps> = ({ pageId, fal
     if (window.confirm('Are you sure you want to delete this service?')) {
       try {
         await setDoc(doc(db, `division_${pageId}_services`, id), { deleted: true }, { merge: true });
+        await deactivateSiteAd(`division_${pageId}_services`, id);
       } catch (error) {
         console.error("Error deleting service:", error);
       }
@@ -404,7 +406,7 @@ const EditableDivisionPage: React.FC<EditableDivisionPageProps> = ({ pageId, fal
               const whatsappUrl = `https://wa.me/${targetPhone}?text=${whatsappMessage}`;
 
               return (
-                <div key={service.id} className={`flex flex-col md:flex-row ${isReverse ? 'md:flex-row-reverse' : ''} ${bgClass} rounded-[2rem] overflow-hidden shadow-xl w-full relative group`}>
+                <div id={`service-${service.id}`} key={service.id} className={`flex flex-col md:flex-row ${isReverse ? 'md:flex-row-reverse' : ''} ${bgClass} rounded-[2rem] overflow-hidden shadow-xl w-full relative group transition-all duration-500`}>
                   {isAdmin && (
                     <div className="absolute top-4 right-4 z-30">
                       <InlineEditControls 
@@ -495,6 +497,15 @@ const EditableDivisionPage: React.FC<EditableDivisionPageProps> = ({ pageId, fal
         docId={activeService?.id}
         initialData={activeService || {}}
         fields={serviceFields}
+        adConfig={{
+          enabled: true,
+          targetRoute: `/division/${pageId}`,
+          targetSectionPrefix: 'service-',
+          divisionTitle: heroData?.title || 'VB ASSOCIATES',
+          imageFieldName: 'image',
+          titleFieldName: 'title',
+          descFieldName: 'description',
+        }}
       />
     </>
   );

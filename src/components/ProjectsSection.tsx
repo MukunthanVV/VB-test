@@ -8,6 +8,7 @@ import ItemEditorModal from './admin/ItemEditorModal';
 import type { FieldConfig } from './admin/ItemEditorModal';
 import ResponsiveImage from './ResponsiveImage';
 import { SwipeDots } from './SwipeDots';
+import { deactivateSiteAd } from '../utils/siteAds';
 
 interface ProjectImageSliderProps {
   images: any[];
@@ -215,6 +216,7 @@ const ProjectsSection: React.FC = () => {
   const handleDelete = async (id: string) => {
     if (window.confirm('Are you sure you want to delete this project?')) {
       await setDoc(doc(db, 'projects', id), { deleted: true });
+      await deactivateSiteAd('projects', id);
     }
   };
 
@@ -313,7 +315,7 @@ const ProjectsSection: React.FC = () => {
               <div className="grid grid-cols-1 md:grid-cols-12 gap-6 md:gap-8">
                 {/* Featured Project */}
                 {division.featured && (
-                  <div className="relative md:col-span-7 group cursor-pointer border border-transparent hover:border-outline/50 p-2 -m-2 rounded-2xl transition-colors">
+                  <div id={`project-${division.featured.id}`} className="relative md:col-span-7 group cursor-pointer border border-transparent hover:border-outline/50 p-2 -m-2 rounded-2xl transition-all duration-500">
                     {isAdmin && (
                       <div className="absolute top-2 right-2 z-30">
                         <InlineEditControls 
@@ -346,7 +348,7 @@ const ProjectsSection: React.FC = () => {
                     </div>
                   )}
                   {division.secondary.map((sec: any, idx: number) => (
-                    <div key={sec.id || idx} className="relative group cursor-pointer border border-transparent hover:border-outline/50 p-2 -m-2 rounded-xl transition-colors">
+                    <div id={sec.id ? `project-${sec.id}` : undefined} key={sec.id || idx} className="relative group cursor-pointer border border-transparent hover:border-outline/50 p-2 -m-2 rounded-xl transition-all duration-500">
                       {isAdmin && (
                         <div className="absolute top-2 right-2 z-30">
                           <InlineEditControls 
@@ -386,6 +388,15 @@ const ProjectsSection: React.FC = () => {
         docId={editingItem?.id}
         initialData={editingItem ? editingItem : { divisionId: activeDivision, isFeatured: isActiveFeatured }}
         fields={projectFields}
+        adConfig={{
+          enabled: true,
+          targetRoute: '/',
+          targetSectionPrefix: 'project-',
+          divisionTitle: 'SELECTED PROJECTS',
+          imageFieldName: 'images',
+          titleFieldName: 'title',
+          descFieldName: 'desc',
+        }}
       />
       
       <ItemEditorModal
