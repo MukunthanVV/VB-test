@@ -9,7 +9,7 @@ import ItemEditorModal from './admin/ItemEditorModal';
 import type { FieldConfig } from './admin/ItemEditorModal';
 import ResponsiveImage from './ResponsiveImage';
 import { SwipeDots } from './SwipeDots';
-import { deactivateSiteAd } from '../utils/siteAds';
+import { deactivateSiteAd, DIVISION_ACTIVITY_COLLECTION, SITE_ADS_COLLECTION } from '../utils/siteAds';
 import FormattedDescription from './FormattedDescription';
 
 
@@ -97,7 +97,7 @@ const imageVariants: Variants = {
   visible: { opacity: 1, x: 0, transition: { duration: 0.8, ease: "easeOut" } }
 };
 
-const DivisionCard = ({ item, index, isAdmin, onEdit, onDelete }: any) => {
+const DivisionCard = ({ item, index, displayNumber, isAdmin, onEdit, onDelete }: any) => {
   const [currentMotorImage, setCurrentMotorImage] = useState(0);
   const isReversed = index % 2 !== 0;
 
@@ -185,7 +185,7 @@ const DivisionCard = ({ item, index, isAdmin, onEdit, onDelete }: any) => {
         className="w-full md:w-[60%] flex flex-col justify-center px-6 sm:px-8 md:px-10 lg:px-16 xl:px-24 py-8 sm:py-12 md:py-14 text-[#1A1A1A] dark:text-white min-w-0"
       >
         <div className="flex items-center gap-4 mb-4 sm:mb-6">
-          <span className="font-label-caps text-base sm:text-lg opacity-60 text-[#1A1A1A] dark:text-white">{item.number}. {item.category}</span>
+          <span className="font-label-caps text-base sm:text-lg opacity-60 text-[#1A1A1A] dark:text-white">{displayNumber || item.number}. {item.category}</span>
         </div>
         <h3 className="text-2xl sm:text-3xl md:text-3xl lg:text-4xl xl:text-5xl font-bold tracking-tight mb-4 sm:mb-6 md:mb-8 uppercase text-[#1A1A1A] dark:text-white drop-shadow-sm break-words">{item.title}</h3>
 
@@ -219,9 +219,17 @@ const DivisionsSection: React.FC = () => {
   const [modalOpen, setModalOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<any>(null);
   const [isLoaded, setIsLoaded] = useState(true);
+  const [divisionActivity, setDivisionActivity] = useState<Record<string, number>>(() => {
+    try {
+      const cached = localStorage.getItem('cache_division_activity');
+      return cached ? JSON.parse(cached) : {};
+    } catch {
+      return {};
+    }
+  });
+  const [adActivity, setAdActivity] = useState<Record<string, number>>({});
 
   useEffect(() => {
-    // Sort by number field
     const q = query(collection(db, 'services'));
     const unsub = onSnapshot(q, (snapshot) => {
       const data = snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as any));
@@ -236,7 +244,7 @@ const DivisionsSection: React.FC = () => {
         // Merge fallbacks with DB overrides
         const merged = activeFallbacks.map(fb => {
           const real = activeData.find(d => d.id === fb.id);
-          return real || fb;
+          return real ? { ...fb, ...real } : fb;
         });
         const extra = activeData.filter(d => !fallbackServices.some(fb => fb.id === d.id));
         const finalSet = [...merged, ...extra];
@@ -252,11 +260,65 @@ const DivisionsSection: React.FC = () => {
       setServices(fallbackServices);
       setIsLoaded(true);
     });
-    return () => unsub();
+
+    const unsubActivity = onSnapshot(
+      query(collection(db, DIVISION_ACTIVITY_COLLECTION)),
+      (snapshot) => {
+        const nextMap: Record<string, number> = {};
+        snapshot.docs.forEach((d) => {
+          const val = d.data();
+          if (val?.updatedAt) {
+            nextMap[d.id] = Number(val.updatedAt) || 0;
+          }
+        });
+        setDivisionActivity(nextMap);
+        try { localStorage.setItem('cache_division_activity', JSON.stringify(nextMap)); } catch { }
+      },
+      () => {}
+    );
+
+    const unsubAds = onSnapshot(
+      query(collection(db, SITE_ADS_COLLECTION)),
+      (snapshot) => {
+        const nextMap: Record<string, number> = {};
+        snapshot.docs.forEach((d) => {
+          const val = d.data();
+          const match = typeof val?.sourceCollection === 'string'
+            ? val.sourceCollection.match(/^division_(.+)_services$/)
+            : null;
+          if (match && val?.updatedAt && !val?.deleted) {
+            const divId = match[1];
+            const ts = Number(val.updatedAt) || 0;
+            nextMap[divId] = Math.max(nextMap[divId] || 0, ts);
+          }
+        });
+        setAdActivity(nextMap);
+      },
+      () => {}
+    );
+
+    return () => {
+      unsub();
+      unsubActivity();
+      unsubAds();
+    };
   }, []);
 
   const rawData = services;
   const finalDisplayData = [...rawData].sort((a, b) => {
+    const timeA = Math.max(
+      Number(a.updatedAt) || 0,
+      divisionActivity[a.id] || 0,
+      adActivity[a.id] || 0
+    );
+    const timeB = Math.max(
+      Number(b.updatedAt) || 0,
+      divisionActivity[b.id] || 0,
+      adActivity[b.id] || 0
+    );
+    if (timeA !== timeB) {
+      return timeB - timeA;
+    }
     const numA = parseInt(a.number, 10) || 0;
     const numB = parseInt(b.number, 10) || 0;
     return numA - numB;
@@ -310,6 +372,7 @@ const DivisionsSection: React.FC = () => {
               key={item.id}
               item={item}
               index={index}
+              displayNumber={String(index + 1).padStart(2, '0')}
               isAdmin={isAdmin}
               onEdit={handleEdit}
               onDelete={handleDelete}

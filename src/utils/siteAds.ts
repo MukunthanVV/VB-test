@@ -2,6 +2,7 @@ import { doc, setDoc } from 'firebase/firestore';
 import { db } from '../firebase';
 
 export const SITE_ADS_COLLECTION = 'site_ads';
+export const DIVISION_ACTIVITY_COLLECTION = 'division_activity';
 
 export interface SiteAdRecord {
   id: string;
@@ -133,5 +134,21 @@ export const deactivateSiteAd = async (collectionName: string, docId: string): P
   } catch (err) {
     // Non-blocking cleanup if no ad existed or network failed
     console.warn('Could not deactivate site ad:', err);
+  }
+};
+
+export const touchDivisionActivity = async (pageId: string): Promise<void> => {
+  if (!pageId) return;
+  try {
+    await setDoc(
+      doc(db, DIVISION_ACTIVITY_COLLECTION, pageId),
+      {
+        pageId,
+        updatedAt: Date.now(),
+      },
+      { merge: true }
+    );
+  } catch (err) {
+    console.warn('Could not record division activity timestamp:', err);
   }
 };

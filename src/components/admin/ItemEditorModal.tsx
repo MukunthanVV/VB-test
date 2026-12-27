@@ -3,7 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { db } from '../../firebase';
 import { doc, addDoc, setDoc, collection, deleteField } from 'firebase/firestore';
 import { useAuth } from '../../contexts/AuthContext';
-import { extractAllImageUrls, syncSiteAdForItem } from '../../utils/siteAds';
+import { extractAllImageUrls, syncSiteAdForItem, touchDivisionActivity } from '../../utils/siteAds';
 
 export interface AdPromotionConfig {
   enabled: boolean;
@@ -35,6 +35,7 @@ interface ItemEditorModalProps {
   fields: FieldConfig[];
   onSuccess?: () => void;
   adConfig?: AdPromotionConfig;
+  activityDivisionId?: string;
 }
 
 export const getDisplayImageUrl = (val: any): string => {
@@ -124,7 +125,8 @@ const ItemEditorModal: React.FC<ItemEditorModalProps> = ({
   initialData,
   fields,
   onSuccess,
-  adConfig
+  adConfig,
+  activityDivisionId
 }) => {
   const [formData, setFormData] = useState<any>({});
   const [error, setError] = useState<string | null>(null);
@@ -178,7 +180,7 @@ const ItemEditorModal: React.FC<ItemEditorModalProps> = ({
     setError(null);
     try {
       const targetId = activeDocId.current || docId;
-      const dataToSave = { ...formData };
+      const dataToSave = { ...formData, updatedAt: Date.now() };
       delete dataToSave.id;
 
       if (adConfig?.enabled) {
@@ -210,6 +212,10 @@ const ItemEditorModal: React.FC<ItemEditorModalProps> = ({
           const newDoc = await addDoc(collection(db, collectionName), dataToSave);
           activeDocId.current = newDoc.id;
           finalDocId = newDoc.id;
+        }
+
+        if (activityDivisionId) {
+          await touchDivisionActivity(activityDivisionId);
         }
 
         if (adConfig?.enabled && finalDocId && (dataToSave.postAd || initialData?.postAd)) {

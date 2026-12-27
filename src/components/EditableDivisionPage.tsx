@@ -488,6 +488,7 @@ const EditableDivisionPage: React.FC<EditableDivisionPageProps> = ({ pageId, fal
         docId={`${pageId}_hero`}
         initialData={heroData}
         fields={heroFields}
+        activityDivisionId={pageId}
       />
 
       {/* Service Editor Modal */}
@@ -499,6 +500,7 @@ const EditableDivisionPage: React.FC<EditableDivisionPageProps> = ({ pageId, fal
         docId={activeService?.id}
         initialData={activeService || {}}
         fields={serviceFields}
+        activityDivisionId={pageId}
         adConfig={{
           enabled: true,
           targetRoute: `/division/${pageId}`,
