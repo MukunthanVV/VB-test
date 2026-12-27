@@ -10,6 +10,7 @@ import type { FieldConfig } from './admin/ItemEditorModal';
 import ResponsiveImage from './ResponsiveImage';
 import { SwipeDots } from './SwipeDots';
 import { deactivateSiteAd } from '../utils/siteAds';
+import FormattedDescription from './FormattedDescription';
 
 
 const fallbackServices = [
@@ -188,9 +189,10 @@ const DivisionCard = ({ item, index, isAdmin, onEdit, onDelete }: any) => {
         </div>
         <h3 className="text-2xl sm:text-3xl md:text-3xl lg:text-4xl xl:text-5xl font-bold tracking-tight mb-4 sm:mb-6 md:mb-8 uppercase text-[#1A1A1A] dark:text-white drop-shadow-sm break-words">{item.title}</h3>
 
-        <p className="text-base sm:text-lg md:text-xl lg:text-[24px] xl:text-[30px] leading-relaxed md:leading-[1.4] font-medium mb-8 sm:mb-12 md:mb-16 tracking-tight text-[#1A1A1A] dark:text-white break-words">
-          {item.description}
-        </p>
+        <FormattedDescription
+          text={item.description}
+          className="text-base sm:text-lg md:text-xl lg:text-[24px] xl:text-[30px] leading-relaxed md:leading-[1.4] font-medium mb-8 sm:mb-12 md:mb-16 tracking-tight text-[#1A1A1A] dark:text-white"
+        />
 
         <Link
           to={`/division/${item.id}`}

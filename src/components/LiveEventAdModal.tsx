@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { collection, onSnapshot, query } from 'firebase/firestore';
 import { db } from '../firebase';
 import { SwipeDots } from './SwipeDots';
+import FormattedDescription from './FormattedDescription';
 import {
   SITE_ADS_COLLECTION,
   type SiteAdRecord,
@@ -278,9 +279,12 @@ const LiveEventAdModal: React.FC = () => {
             </h3>
 
             {currentAd.description && (
-              <p className="text-xs sm:text-sm text-white/75 line-clamp-2 leading-relaxed font-sans">
-                {currentAd.description}
-              </p>
+              <FormattedDescription
+                text={currentAd.description}
+                compact
+                maxItems={4}
+                className="text-xs sm:text-sm text-white/75 leading-relaxed font-sans max-h-28 overflow-hidden"
+              />
             )}
 
             <div className="pt-2.5 mt-1 border-t border-white/10 flex items-center justify-between gap-3 flex-wrap">

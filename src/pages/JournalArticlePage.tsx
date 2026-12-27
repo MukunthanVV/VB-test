@@ -4,6 +4,7 @@ import { doc, onSnapshot } from 'firebase/firestore';
 import { db } from '../firebase';
 import TopNavBar from '../components/TopNavBar';
 import NormalFooter from '../components/NormalFooter';
+import FormattedDescription from '../components/FormattedDescription';
 
 const AnimatedTopo = lazy(() => import('../components/AnimatedTopo'));
 
@@ -95,8 +96,11 @@ const JournalArticlePage = () => {
             </h1>
           </div>
           
-          <div className="prose prose-invert prose-lg max-w-none prose-p:text-on-surface-variant prose-p:font-body-lg prose-p:leading-relaxed whitespace-pre-wrap">
-            {article.content || 'No content has been added to this article yet.'}
+          <div className="prose prose-invert prose-lg max-w-none prose-p:text-on-surface-variant prose-p:font-body-lg prose-p:leading-relaxed">
+            <FormattedDescription
+              text={article.content || 'No content has been added to this article yet.'}
+              className="text-on-surface-variant font-body-lg leading-relaxed"
+            />
           </div>
         </div>
       </main>

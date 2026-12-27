@@ -9,6 +9,7 @@ import type { FieldConfig } from './admin/ItemEditorModal';
 import ResponsiveImage from './ResponsiveImage';
 import { SwipeDots } from './SwipeDots';
 import { deactivateSiteAd } from '../utils/siteAds';
+import FormattedDescription from './FormattedDescription';
 
 interface ProjectImageSliderProps {
   images: any[];
@@ -333,7 +334,11 @@ const ProjectsSection: React.FC = () => {
                     <div className="flex justify-between items-start mt-2 gap-2">
                       <div>
                         <h4 className="text-lg sm:text-xl md:text-2xl font-bold uppercase mb-2 break-words">{division.featured.title}</h4>
-                        <p className="text-on-surface-variant text-xs sm:text-sm whitespace-pre-wrap break-words">{division.featured.desc}</p>
+                        <FormattedDescription
+                          text={division.featured.desc}
+                          compact
+                          className="text-on-surface-variant text-xs sm:text-sm"
+                        />
                       </div>
                       {division.featured.year && <span className="font-label-caps text-xs opacity-60 bg-surface-variant px-3 py-1 rounded-full flex-shrink-0 ml-2">{division.featured.year}</span>}
                     </div>
@@ -364,7 +369,11 @@ const ProjectsSection: React.FC = () => {
                         aspectClass="aspect-[2/1]"
                       />
                       <h4 className="text-lg md:text-xl font-bold uppercase mb-1">{sec.title}</h4>
-                      <p className="text-on-surface-variant text-xs whitespace-pre-wrap">{sec.desc}</p>
+                      <FormattedDescription
+                        text={sec.desc}
+                        compact
+                        className="text-on-surface-variant text-xs"
+                      />
                     </div>
                   ))}
                 </div>
